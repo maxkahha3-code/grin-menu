@@ -146,6 +146,8 @@ h1{font-size:clamp(37px,10.8vw,48px)}
 @media(max-width:569px){#panel{max-width:100%;border-radius:18px 18px 0 0}}
 @media(min-width:570px){#panel{border-radius:16px}}
 @media(prefers-reduced-motion:no-preference){
+ .waiting{opacity:.12;transform:translateY(12px)}
+ .arriving{transition:opacity .42s ease-out,transform .52s cubic-bezier(.2,.72,.24,1)}
  .intro>*:not(h1),h1 span,h1 em{animation:rise .75s cubic-bezier(.22,.75,.22,1) backwards}
  h1 span{animation-delay:.09s}
  h1 em{animation-delay:.18s}
@@ -156,9 +158,10 @@ h1{font-size:clamp(37px,10.8vw,48px)}
  @keyframes rise{from{opacity:0;transform:translateY(17px)}}
  @keyframes draw{from{opacity:0;clip-path:inset(0 50%)}to{opacity:1;clip-path:inset(0)}}
  @keyframes portrait{from{opacity:.55;scale:1.05}}
- @keyframes photoDrift{from{scale:1.085;translate:0 -3%}to{scale:1.085;translate:0 3%}}
- @supports(animation-timeline:view()){
-  .pair img,.gallery img,.duo img{animation:photoDrift linear both;animation-timeline:view();animation-range:entry 0% exit 100%}
+ @keyframes photoDrift{from{translate:0 -2%}to{translate:0 2%}}
+ @supports(view-timeline-name:--shot) and (animation-timeline:--shot){
+  :is(.pair,.gallery,.duo) .shot{view-timeline-name:--shot}
+  :is(.pair,.gallery,.duo) .shot img{scale:1.06;animation:photoDrift linear both;animation-timeline:--shot}
  }
  #panel[open]{animation:rise .3s ease-out}
 }
@@ -202,7 +205,7 @@ const nav=$('nav'),links=$('#links'),tabs=all('#links a'),sections=all('section'
 const panel=$('#panel'),content=$('#content'),bar=$('#bar'),viewer=$('#viewer')
 const cash=n=>'от '+n.toLocaleString('ru-RU')+' ₽'
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-let active=-1,flight=0,destination=0
+let active=-1,flight=0
 function track(){
  if(flight)return
  const at=nav.offsetHeight+3
@@ -251,7 +254,7 @@ document.addEventListener('click',e=>{
  const offset=parseFloat(getComputedStyle(target).scrollMarginTop)||0
  const top=target===nav?$('main').getBoundingClientRect().top-nav.offsetHeight:target.getBoundingClientRect().top-offset
  const end=Math.max(0,Math.min(start+top,document.documentElement.scrollHeight-innerHeight))
- destination=end
+ prepareJump(end)
  const delta=end-start,ms=Math.min(980,390+Math.sqrt(Math.abs(delta))*11)
  if(location.hash!==a.hash)history.pushState(null,'',a.hash)
  let t0
@@ -263,28 +266,41 @@ document.addEventListener('click',e=>{
   flight=0;track()
   target.tabIndex=-1
   target.focus({preventScroll:true})
-  if(wide.matches&&target!==nav)target.querySelector('h2').animate(
-   [{color:'#fff3e4'},{color:'var(--accent)'}],{duration:850})
  }
  flight=requestAnimationFrame(step)
 })
 
-// Short reveals run once. No animation support or a reduced-motion preference leaves text visible.
-if('IntersectionObserver' in window&&Element.prototype.animate){
+// Only prepare offscreen blocks. Once a block enters view it never dims again.
+let prepareJump=()=>{}
+if('IntersectionObserver' in window&&!reduced.matches){
+ const waiting=new Set(all('section h2,.dish,.note,.months,.invite').filter(
+  el=>el.getBoundingClientRect().top>innerHeight+56))
+ const show=(el,animate)=>{
+  if(!waiting.delete(el))return
+  reveal.unobserve(el)
+  if(animate)el.classList.add('arriving')
+  el.classList.remove('waiting')
+ }
  const reveal=new IntersectionObserver(entries=>{
-  for(const entry of entries){
-   if(!entry.isIntersecting)continue
-   const el=entry.target
-   const y=entry.boundingClientRect.top+(flight?scrollY-destination:0)
-   if(flight&&(y<0||y>innerHeight))continue
-   reveal.unobserve(el)
-   if(reduced.matches||y<nav.offsetHeight)continue
-   const delay=el.matches('.amount span,.handle,.note')?125:el.matches('p,.months,small')?65:0
-   el.animate([{opacity:0,transform:'translateY(17px)'},{opacity:1,transform:'translateY(0)'}],
-    {duration:560,delay,easing:'cubic-bezier(.16,.76,.26,1)',fill:'backwards'})
+  for(const {target,isIntersecting,boundingClientRect:r} of entries){
+   if(isIntersecting)show(target,r.top>innerHeight*.65)
   }
- },{rootMargin:'0px 0px -24px 0px'})
- all('section h2,.dish h3,.dish p,.amount span,.note,.months,.invite > *').forEach(el=>reveal.observe(el))
+ },{rootMargin:'0px 0px 56px 0px'})
+ for(const el of waiting){
+  el.classList.add('waiting')
+  reveal.observe(el)
+ }
+ // A long jump can cross several sections per frame. Reveal the route in advance.
+ prepareJump=end=>{
+  const top=Math.min(end,scrollY),bottom=Math.max(end,scrollY)+innerHeight+56
+  const route=Array.from(waiting).filter(el=>{
+   const r=el.getBoundingClientRect()
+   return r.top+scrollY<=bottom&&r.bottom+scrollY>=top
+  })
+  for(const el of route)show(el,true)
+ }
+ document.addEventListener('focusin',e=>show(e.target.closest('.waiting'),false))
+ reduced.addEventListener('change',()=>{for(const el of waiting)show(el,false)})
 }
 function openPanel(heading,html){
  $('#heading').textContent=heading;content.innerHTML=html
